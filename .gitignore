@@ -1,0 +1,19 @@
+# 测试产生的临时目录
+_test_output/
+整理结果/
+_整理结果/
+
+# 缓存文件
+*.cache
+*.json.cache
+.folderpilot_meta
+
+# 测试用的杂乱文件
+*.zip
+*.rar
+*.txt.bak
+
+# VS Code 或系统生成的文件
+.vscode/
+.DS_Store
+Thumbs.db

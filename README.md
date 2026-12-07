@@ -1,4 +1,4 @@
-# 📁 FolderPilot
+# 📁 file-sorter
 
 极简、零配置的 Windows 文件夹批量整理工具。
 
@@ -12,10 +12,10 @@
 
 ## 🚀 快速开始
 
-1. 下载本仓库，放入任意文件夹（比如 `C:\Tools\FolderPilot`）。
+1. 下载本仓库，放入任意文件夹（比如 `C:\Tools\file-sorter`）。
 2. 编辑 `list.txt`，写下你想要的分类（例如：`源代码 | src, 源码`）。
 3. 打开要整理的文件夹，在地址栏输入 `powershell` 或右键“在终端中打开”。
 4. 运行脚本：
    ```powershell
-   C:\Tools\FolderPilot\FolderPilot.ps1
+   C:\Tools\file-sorter\FileSorter.ps1
    ```
