@@ -1,135 +1,88 @@
 ﻿# folder-pilot/modules/FileMover.ps1
 
-function Resolve-MatchedRule {
-  param(
-    [Parameter(Mandatory = $true)]
-    [System.IO.FileSystemInfo]$Item,
-    [Parameter(Mandatory = $true)]
-    [array]$Rules
-  )
-
-  $nameLower = $Item.Name.ToLowerInvariant()
-  $extLower = if (-not $Item.PSIsContainer) { $Item.Extension.TrimStart('.').ToLowerInvariant() } else { "" }
-
-  foreach ($rule in $Rules) {
-    $stdName = [string]$rule.StandardName
-    $stdLower = $stdName.ToLowerInvariant()
-    $aliases = @($rule.Aliases | ForEach-Object { ([string]$_).ToLowerInvariant() })
-
-    # 1. 有别名：文件优先匹配扩展名，其次匹配名称包含别名
-    if ($aliases.Count -gt 0) {
-      if ($extLower -and ($aliases -contains $extLower)) {
-        return $rule
-      }
-      foreach ($alias in $aliases) {
-        if ($alias -and $nameLower.Contains($alias)) {
-          return $rule
-        }
-      }
-    }
-    # 2. 无别名独立项：按名称包含标准名匹配
-    else {
-      if ($stdLower -and $nameLower.Contains($stdLower)) {
-        return $rule
-      }
-    }
-  }
-
-  return $null
-}
-
 function Invoke-FileClassification {
   param(
-    [Parameter(Mandatory = $true)]
     [string]$SourceDir,
-    [Parameter(Mandatory = $true)]
     [string]$TargetDir,
-    [Parameter(Mandatory = $true)]
     [array]$Rules
   )
 
-  $movedItems = [System.Collections.Generic.List[object]]::new()
-  $skippedItems = [System.Collections.Generic.List[object]]::new()
-  $failedItems = [System.Collections.Generic.List[object]]::new()
-
-  # 收集规则生成的目标目录全路径，防止误把它们当成待归类源对象
-  $reservedTargetPaths = @{}
-  foreach ($rule in $Rules) {
-    $destFolder = Join-Path -Path $TargetDir -ChildPath $rule.StandardName
-    $reservedTargetPaths[[System.IO.Path]::GetFullPath($destFolder).ToLowerInvariant()] = $true
+  $stats = [PSCustomObject]@{ 
+    Moved   = 0
+    Skipped = 0
+    Errors  = 0
+    Details = @() 
   }
 
-  $items = @(Get-ChildItem -LiteralPath $SourceDir -Force)
+  if (-not $Rules -or $Rules.Count -eq 0) {
+    return $stats
+  }
 
-  foreach ($item in $items) {
-    $itemFullLower = [System.IO.Path]::GetFullPath($item.FullName).ToLowerInvariant()
+  $fullTarget = [System.IO.Path]::GetFullPath($TargetDir)
 
-    # 跳过规则目标文件夹本身
-    if ($reservedTargetPaths.ContainsKey($itemFullLower)) {
-      $skippedItems.Add([PSCustomObject]@{
-          Name   = $item.Name
-          Reason = "目标归集目录本身"
-        })
-      continue
+  # 核心：按匹配词的长度从长到短排序，防止短词吞噬长词
+  $sortedRules = $Rules | Sort-Object -Property @{
+    Expression = { ($_.Patterns | Measure-Object -Property Length -Maximum).Maximum }
+  } -Descending
+
+  if (-not (Test-Path $TargetDir)) {
+    New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null
+  }
+
+  # 获取所有文件（只排除目标文件夹内的文件和脚本自身）
+  $files = Get-ChildItem -Path $SourceDir -File | Where-Object {
+    $_.FullName -ne $PSCommandPath 
+  }
+
+  foreach ($file in $files) {
+    $matchedRule = $null
+
+    # 遍历排序后的规则进行匹配
+    foreach ($rule in $sortedRules) {
+      foreach ($pattern in $rule.Patterns) {
+        if ([string]::IsNullOrWhiteSpace($pattern)) { continue }
+                
+        # 使用 -like 匹配文件名
+        if ($file.Name -like "*$pattern*") {
+          $matchedRule = $rule
+          break
+        }
+      }
+      if ($matchedRule) { break }
     }
 
-    $matchedRule = Resolve-MatchedRule -Item $item -Rules $Rules
-    if ($null -eq $matchedRule) {
-      $skippedItems.Add([PSCustomObject]@{
-          Name   = $item.Name
-          Reason = "未匹配任何规则"
-        })
-      continue
-    }
-
-    $destDir = Join-Path -Path $TargetDir -ChildPath $matchedRule.StandardName
-    $destPath = Join-Path -Path $destDir -ChildPath $item.Name
-
-    # 避免把项目移进它自己内部
-    if ($destPath.ToLowerInvariant().StartsWith($itemFullLower + "\")) {
-      $skippedItems.Add([PSCustomObject]@{
-          Name   = $item.Name
-          Reason = "目标路径位于当前目录内部，跳过防循环"
-        })
-      continue
-    }
-
-    try {
-      if (-not (Test-Path -LiteralPath $destDir -PathType Container)) {
-        New-Item -Path $destDir -ItemType Directory -Force | Out-Null
+    if ($matchedRule) {
+      $destDir = Join-Path $TargetDir $matchedRule.StandardName
+            
+      # 按需建目录
+      if (-not (Test-Path $destDir)) {
+        New-Item -ItemType Directory -Path $destDir -Force | Out-Null
       }
 
-      if (Test-Path -LiteralPath $destPath) {
-        $skippedItems.Add([PSCustomObject]@{
-            Name   = $item.Name
-            Reason = "目标位置已存在同名项目（$($matchedRule.StandardName)）"
-          })
-        continue
+      $destPath = Join-Path $destDir $file.Name
+
+      # 防覆盖机制
+      if (Test-Path $destPath) {
+        $baseName = $file.BaseName
+        $ext = $file.Extension
+        $destPath = Join-Path $destDir "$baseName`_$(Get-Random -Minimum 1000 -Maximum 9999)$ext"
       }
 
-      Move-Item -LiteralPath $item.FullName -Destination $destDir -ErrorAction Stop
-
-      $movedItems.Add([PSCustomObject]@{
-          Name       = $item.Name
-          TargetRule = $matchedRule.StandardName
-          IsDir      = [bool]$item.PSIsContainer
-        })
+      try {
+        Move-Item -Path $file.FullName -Destination $destPath -Force -ErrorAction Stop
+        $stats.Moved++
+        $stats.Details += "📦 [$($matchedRule.StandardName)] $($file.Name)"
+      }
+      catch {
+        $stats.Errors++
+        $stats.Details += "❌ [失败] $($file.Name) - $($_.Exception.Message)"
+      }
     }
-    catch {
-      $failedItems.Add([PSCustomObject]@{
-          Name   = $item.Name
-          Reason = $_.Exception.Message
-        })
+    else {
+      $stats.Skipped++
+      $stats.Details += "⏭️ [跳过] $($file.Name)"
     }
   }
 
-  return [PSCustomObject]@{
-    TotalCount   = $items.Count
-    MovedCount   = $movedItems.Count
-    SkippedCount = $skippedItems.Count
-    FailedCount  = $failedItems.Count
-    Moved        = $movedItems.ToArray()
-    Skipped      = $skippedItems.ToArray()
-    Failed       = $failedItems.ToArray()
-  }
+  return $stats
 }
