@@ -36,6 +36,11 @@ if ($log.FileOperations) {
         
     if (Test-Path $finalPath) {
       try {
+        if (Test-Path $originalPath) {
+          $baseName = [System.IO.Path]::GetFileNameWithoutExtension($originalPath)
+          $ext = [System.IO.Path]::GetExtension($originalPath)
+          $originalPath = Join-Path (Split-Path $originalPath -Parent) "$baseName`_undo_$(Get-Random -Minimum 1000 -Maximum 9999)$ext"
+        }
         Move-Item -Path $finalPath -Destination $originalPath -Force -ErrorAction Stop
         $restoredCount++
         Write-Host "[MOVED] Restored: $([System.IO.Path]::GetFileName($finalPath))" -ForegroundColor Gray
