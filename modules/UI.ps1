@@ -1,91 +1,81 @@
-﻿# folder-pilot/modules/UI.ps1
+﻿# file-sorter/modules/UI.ps1
 
-# ==========================================
-# 输出最终整理报告
-# ==========================================
 function Show-SummaryReport {
   param($Result)
 
   if ($null -eq $Result) {
-    Write-Host "`n⚠️ 未收到整理结果。" -ForegroundColor Yellow
+    Write-Host "`n[WARN] No organization result received." -ForegroundColor Yellow
     return
   }
 
   Write-Host "`n------------------------------------------" -ForegroundColor DarkGray
-  Write-Host " 🎉 整理完成！" -ForegroundColor Cyan
-  Write-Host " 📦 已归集：$($Result.Moved) 项" -ForegroundColor Green
-  Write-Host " ⏭️ 已跳过：$($Result.Skipped) 项" -ForegroundColor Yellow
-  Write-Host " ❌ 失败数：$($Result.Errors) 项" -ForegroundColor Red
+  Write-Host " Organization complete." -ForegroundColor Cyan
+  Write-Host " Moved:   $($Result.Moved) item(s)" -ForegroundColor Green
+  Write-Host " Skipped: $($Result.Skipped) item(s)" -ForegroundColor DarkGray
+  Write-Host " Errors:  $($Result.Errors) item(s)" -ForegroundColor Red
   Write-Host "------------------------------------------" -ForegroundColor DarkGray
 
-  # 如果有归集成功的，打印明细
+  # 打印成功明细
   if ($Result.Moved -gt 0) {
-    Write-Host "`n✅ 成功移动：" -ForegroundColor Green
-    $Result.Details | Where-Object { $_ -like "📦*" } | ForEach-Object {
-      Write-Host "   $_" -ForegroundColor Gray
+    Write-Host "`n[MOVED] Successful items:" -ForegroundColor Green
+    $Result.Details | Where-Object { $_.Status -eq "Moved" } | ForEach-Object {
+      Write-Host "   [$($_.Target)] $($_.File)" -ForegroundColor Gray
     }
   }
 
-  # 如果有失败的，单独打印明细
+  # 打印失败明细
   if ($Result.Errors -gt 0) {
-    Write-Host "`n❌ 移动失败（可能被占用）：" -ForegroundColor Red
-    $Result.Details | Where-Object { $_ -like "❌*" } | ForEach-Object {
-      Write-Host "   $_" -ForegroundColor Red
+    Write-Host "`n[FAILED] Items could not be moved:" -ForegroundColor Red
+    $Result.Details | Where-Object { $_.Status -eq "Failed" } | ForEach-Object {
+      Write-Host "   $($_.File) - Reason: $($_.Error)" -ForegroundColor Red
     }
   }
 
+  # 打印跳过明细
   if ($Result.Skipped -gt 0) {
-    Write-Host "`n⏭️ 未匹配规则：" -ForegroundColor DarkGray
-    $Result.Details | Where-Object { $_ -like "⏭️*" } | ForEach-Object {
-      Write-Host "   $_" -ForegroundColor DarkGray
+    Write-Host "`n[SKIPPED] Unmatched items:" -ForegroundColor DarkGray
+    $Result.Details | Where-Object { $_.Status -eq "Skipped" } | ForEach-Object {
+      Write-Host "   $($_.File)" -ForegroundColor DarkGray
     }
   }
 }
 
-# ==========================================
-# 交互菜单：让用户选择规则文件
-# ==========================================
 function Select-RuleList {
   param([string]$ListDir)
 
   if (-not (Test-Path $ListDir)) {
-    return @{ Success = $false; Message = "找不到 list 规则目录: $ListDir" }
+    return @{ Success = $false; Message = "Rule list directory not found: $ListDir" }
   }
 
-  # 获取目录下所有的 .txt 文件
-  $files = Get-ChildItem -Path $ListDir -Filter "*.txt" | Sort-Object Name
+  $files = Get-ChildItem -Path $ListDir -Filter "*.yaml" | Sort-Object Name
 
   if ($files.Count -eq 0) {
-    return @{ Success = $false; Message = "规则目录下没有任何 .txt 规则文件！" }
+    return @{ Success = $false; Message = "No .yaml rule files found in the rule directory." }
   }
 
-  # 如果只有一个，直接默认选中
   if ($files.Count -eq 1) {
     return @{ Success = $true; Path = $files[0].FullName }
   }
 
-  # 如果有多个，展示菜单
-  Write-Host "`n请选择要使用的整理规则：" -ForegroundColor Cyan
+  Write-Host "`nSelect a rule list to use:" -ForegroundColor Cyan
   for ($i = 0; $i -lt $files.Count; $i++) {
-    $defaultTag = if ($i -eq 0) { " [默认]" } else { "" }
+    $defaultTag = if ($i -eq 0) { " [Default]" } else { "" }
     Write-Host "  $($i + 1). $($files[$i].Name)$defaultTag"
   }
 
   while ($true) {
-    $choice = Read-Host "输入序号（1-$($files.Count)），直接回车使用默认"
-        
-    # 如果用户直接回车，选第一个
+    $choice = Read-Host "Enter number (1-$($files.Count)), or press Enter for default"
+
     if ([string]::IsNullOrWhiteSpace($choice)) {
       return @{ Success = $true; Path = $files[0].FullName }
     }
 
     $index = 0
-    # 验证输入的是不是合法的数字且在范围内
     if ([int]::TryParse($choice, [ref]$index) -and $index -ge 1 -and $index -le $files.Count) {
       return @{ Success = $true; Path = $files[$index - 1].FullName }
     }
     else {
-      Write-Host "⚠️ 输入无效，请输入 1 到 $($files.Count) 之间的数字。" -ForegroundColor Yellow
+      Write-Host "[WARN] Invalid input. Enter a number between 1 and $($files.Count)." -ForegroundColor Yellow
     }
   }
 }

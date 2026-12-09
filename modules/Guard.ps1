@@ -1,4 +1,4 @@
-﻿# folder-pilot/modules/Guard.ps1
+﻿# file-sorter/modules/Guard.ps1
 
 function Test-PathSafety {
   param(
@@ -7,14 +7,14 @@ function Test-PathSafety {
   )
 
   if ([string]::IsNullOrWhiteSpace($Path)) {
-    return @{ Success = $false; Message = "路径不能为空。" }
+    return @{ Success = $false; Message = "path empty" }
   }
 
   try {
     $full = [System.IO.Path]::GetFullPath([System.Environment]::ExpandEnvironmentVariables($Path.Trim()))
   }
   catch {
-    return @{ Success = $false; Message = "路径无效。" }
+    return @{ Success = $false; Message = "path invalid" }
   }
 
   $norm = $full.TrimEnd('\')
@@ -26,8 +26,8 @@ function Test-PathSafety {
   $blocked = @($userProfile, $usersDir, $sysDir, $toolDir) | Where-Object { $_ }
 
   if ($norm -match '^[A-Za-z]:$' -or $norm -match '^\\\\[^\\]+\\[^\\]+$' -or ($blocked -contains $norm)) {
-    return @{ Success = $false; Message = "禁止整理该目录（$norm）。" }
+    return @{ Success = $false; Message = "path forbidden: $norm" }
   }
 
-  return @{ Success = $true; Message = "路径安全" }
+  return @{ Success = $true; Message = "path ok" }
 }

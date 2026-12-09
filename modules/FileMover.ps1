@@ -1,4 +1,4 @@
-﻿# folder-pilot/modules/FileMover.ps1
+﻿# file-sorter/modules/FileMover.ps1
 
 function Invoke-FileClassification {
   param(
@@ -14,35 +14,26 @@ function Invoke-FileClassification {
     Details = @() 
   }
 
-  if (-not $Rules -or $Rules.Count -eq 0) {
-    return $stats
-  }
+  # 用于记录操作日志的列表
+  $operationLog = @()
+  $createdDirs = @()
 
-  $fullTarget = [System.IO.Path]::GetFullPath($TargetDir)
-
-  # 核心：按匹配词的长度从长到短排序，防止短词吞噬长词
-  $sortedRules = $Rules | Sort-Object -Property @{
-    Expression = { ($_.Patterns | Measure-Object -Property Length -Maximum).Maximum }
-  } -Descending
+  if (-not $Rules -or $Rules.Count -eq 0) { return $stats }
 
   if (-not (Test-Path $TargetDir)) {
     New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null
   }
 
-  # 获取所有文件（只排除目标文件夹内的文件和脚本自身）
   $files = Get-ChildItem -Path $SourceDir -File | Where-Object {
     $_.FullName -ne $PSCommandPath 
+    $_.Name -ne ".file_sorter_undo.json"
   }
 
   foreach ($file in $files) {
     $matchedRule = $null
-
-    # 遍历排序后的规则进行匹配
-    foreach ($rule in $sortedRules) {
+    foreach ($rule in $Rules) {
       foreach ($pattern in $rule.Patterns) {
         if ([string]::IsNullOrWhiteSpace($pattern)) { continue }
-                
-        # 使用 -like 匹配文件名
         if ($file.Name -like "*$pattern*") {
           $matchedRule = $rule
           break
@@ -54,14 +45,16 @@ function Invoke-FileClassification {
     if ($matchedRule) {
       $destDir = Join-Path $TargetDir $matchedRule.StandardName
             
-      # 按需建目录
+      # 记录新建的文件夹
       if (-not (Test-Path $destDir)) {
         New-Item -ItemType Directory -Path $destDir -Force | Out-Null
+        if ($createdDirs -notcontains $destDir) {
+          $createdDirs += $destDir
+        }
       }
 
       $destPath = Join-Path $destDir $file.Name
 
-      # 防覆盖机制
       if (Test-Path $destPath) {
         $baseName = $file.BaseName
         $ext = $file.Extension
@@ -71,18 +64,51 @@ function Invoke-FileClassification {
       try {
         Move-Item -Path $file.FullName -Destination $destPath -Force -ErrorAction Stop
         $stats.Moved++
-        $stats.Details += "📦 [$($matchedRule.StandardName)] $($file.Name)"
+        
+        # 记录：原路径 -> 最终路径
+        $operationLog += [PSCustomObject]@{
+          OriginalPath    = $file.FullName
+          DestinationPath = $destPath
+        }
+
+        $stats.Details += [PSCustomObject]@{
+          Status = "Moved"
+          Target = $matchedRule.StandardName
+          File   = $file.Name
+          Error  = $null
+        }
       }
       catch {
         $stats.Errors++
-        $stats.Details += "❌ [失败] $($file.Name) - $($_.Exception.Message)"
+        $stats.Details += [PSCustomObject]@{
+          Status = "Failed"
+          Target = $matchedRule.StandardName
+          File   = $file.Name
+          Error  = $_.Exception.Message
+        }
       }
     }
     else {
       $stats.Skipped++
-      $stats.Details += "⏭️ [跳过] $($file.Name)"
+      $stats.Details += [PSCustomObject]@{
+        Status = "Skipped"
+        Target = $null
+        File   = $file.Name
+        Error  = $null
+      }
     }
   }
+
+  # 保存事务日志，供撤销使用
+  $undoLogPath = Join-Path $TargetDir ".file_sorter_undo.json"
+  $logData = [PSCustomObject]@{
+    Timestamp          = (Get-Date -Format "yyyy-MM-dd HH:mm:ss")
+    SourceDir          = $SourceDir
+    TargetDir          = $TargetDir
+    CreatedDirectories = $createdDirs
+    FileOperations     = $operationLog
+  }
+  $logData | ConvertTo-Json -Depth 5 | Set-Content -Path $undoLogPath -Force -Encoding UTF8
 
   return $stats
 }

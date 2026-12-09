@@ -1,29 +1,29 @@
 ﻿# ==========================================
-# FileSorter - 极简文件整理工具
-# 使用方式：在目标文件夹右键“在终端中打开”，直接运行
+# FileSorter - Minimalist File Organization Tool
+# Usage: Right-click "Open in Terminal" inside the target folder, then run this script.
 # ==========================================
 
 $ErrorActionPreference = "Stop"
 
-# 引入模块
+# Import modules
 . (Join-Path $PSScriptRoot "modules\Guard.ps1")
 . (Join-Path $PSScriptRoot "modules\Validation.ps1")
 . (Join-Path $PSScriptRoot "modules\FileMover.ps1")
 . (Join-Path $PSScriptRoot "modules\UI.ps1")
 
-# 1. 初始化路径
+# 1. Initialize paths
 $sourceDir = (Get-Location).ProviderPath
-$targetDir = $sourceDir  # 直出模式：直接在当目录建文件夹
-Write-Host "`n📂 当前所在文件夹：$sourceDir" -ForegroundColor Cyan
+$targetDir = $sourceDir  # Flat mode: create categorized folders in the current directory
+Write-Host "`n📂 Current Directory: $sourceDir" -ForegroundColor Cyan
 
-# 2. 安全检查：拦住危险目录和工具自身目录
+# 2. Safety Check: Block dangerous directories and the tool's own root directory
 $guard = Test-PathSafety -Path $sourceDir -ToolRoot $PSScriptRoot
 if (-not $guard.Success) {
   Write-Host "❌ $($guard.Message)" -ForegroundColor Red
   exit 1
 }
 
-# 3. 让用户选规则文件
+# 3. Prompt user to select a rule file
 $listDir = Join-Path $PSScriptRoot "list"
 $selected = Select-RuleList -ListDir $listDir
 if (-not $selected.Success) {
@@ -31,31 +31,23 @@ if (-not $selected.Success) {
   exit 1
 }
 $selectedList = $selected.Path
-Write-Host "✅ 已选择规则：$(Split-Path $selectedList -Leaf)" -ForegroundColor Green
+Write-Host "✅ Selected rule: $(Split-Path $selectedList -Leaf)" -ForegroundColor Green
 
-# 4. 检查规则文件
-Write-Host "`n🛡️ 正在检查规则和目标文件夹..." -ForegroundColor Cyan
+# 4. Validate the rule file
+Write-Host "`n🛡️ Validating rules and target folders..." -ForegroundColor Cyan
 $check1 = Test-ListRules -ListPath $selectedList
 if (-not $check1.Success) {
-  Write-Host "❌ 规则检查失败：$($check1.Message)" -ForegroundColor Red
+  Write-Host "❌ Rule validation failed: $($check1.Message)" -ForegroundColor Red
   exit 1
 }
 if (-not $check1.Rules -or $check1.Rules.Count -eq 0) {
-  Write-Host "❌ 规则解析结果为空！" -ForegroundColor Red
+  Write-Host "❌ Rule parsing resulted in an empty set!" -ForegroundColor Red
   exit 1
 }
 
-# 5. 检查目标文件夹冲突
-$check2 = Test-TargetConflicts -TargetDir $targetDir -Rules $check1.Rules
-if (-not $check2.Success) {
-  Write-Host "❌ 目标冲突：$($check2.Message)" -ForegroundColor Red
-  Write-Host "💡 请先把上面提到的同名文件夹移走或改名，再重新运行。" -ForegroundColor Yellow
-  exit 1
-}
-
-# 6. 正式开始整理
-Write-Host "`n🚀 开始归集文件..." -ForegroundColor Green
+# 6. Start organizing files
+Write-Host "`n🚀 Starting file organization..." -ForegroundColor Green
 $moveResult = Invoke-FileClassification -SourceDir $sourceDir -TargetDir $targetDir -Rules $check1.Rules
 
-# 7. 输出报告
+# 7. Output report
 Show-SummaryReport -Result $moveResult
